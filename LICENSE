@@ -1,0 +1,20 @@
+TRI-LICENSE STRUCTURE — SOVEREIGN DUAL RUNTIME
+================================================
+Copyright (C) 2026 Bel Esprit D'Accord Irrevocable Trust (EIN 42-697643)
+SnapKitty Collective Limited (FLP)
+Author: Ahmad Ali Parr
+
+PATENT PENDING — Sovereign dual runtime architecture:
+  (1) WASM agent sandbox with iPython as sole tool, WORM-sealed execution
+  (2) 6502 sovereign VM control plane with T0-T10 heartbeat lattice
+  (3) M5 ARM64 compatibility bridge (WASM ↔ 6502 IPC)
+  (4) QEMU ARM64 full phone emulation with Termux
+  (5) Sovereign constant θ = 89/2462 injected across all layers
+
+1. BSL-1.1 — Research/evaluation free; converts to AGPL-3.0 2028-08-27
+2. AGPL-3.0 — Network deployment triggers mandatory source disclosure
+3. MPL-2.0 + Commercial — File-level; bypass requires written license
+
+Contact: licensing@snapkittywest.dev
+
+Omega = TRUST AND CODE AND ABZU

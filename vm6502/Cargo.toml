@@ -1,0 +1,15 @@
+[package]
+name = "sovereign-vm6502"
+version = "1.0.0"
+edition = "2021"
+authors = ["Ahmad Ali Parr <ahmedparr93@gmail.com>"]
+description = "Sovereign 6502 VM — control plane for dual runtime"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+panic = "abort"
+opt-level = "z"

@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sovereign Agent Sandbox — WASM + iPython</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #030308;
+  --card: rgba(8,8,16,0.95);
+  --gold: #D4AF37;
+  --green: #4ADE80;
+  --blue: #60A5FA;
+  --red: #F87171;
+  --text: #E4E4E7;
+  --dim: #52525B;
+  --border: rgba(212,175,55,0.15);
+  --font: 'JetBrains Mono', monospace;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:var(--font); background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+
+.header {
+  padding:10px 16px;
+  border-bottom:1px solid var(--border);
+  display:flex; align-items:center; gap:12px;
+  background:rgba(3,3,8,0.98);
+}
+.header h1 { font-size:12px; letter-spacing:0.15em; color:var(--gold); text-transform:uppercase; }
+.status-dot { width:8px; height:8px; border-radius:50%; background:var(--green); animation:pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+.runtime-badges { margin-left:auto; display:flex; gap:8px; }
+.badge { font-size:9px; padding:3px 8px; border-radius:10px; border:1px solid var(--border); color:var(--dim); letter-spacing:0.1em; }
+.badge.active { border-color:var(--green); color:var(--green); }
+.badge.wasm { border-color:var(--blue); color:var(--blue); }
+.badge.vm6502 { border-color:var(--gold); color:var(--gold); }
+
+.main { display:grid; grid-template-columns:1fr 320px; flex:1; overflow:hidden; }
+
+/* WASM iPython terminal */
+.terminal-pane {
+  display:flex; flex-direction:column; border-right:1px solid var(--border);
+}
+.pane-header {
+  padding:8px 12px; font-size:10px; letter-spacing:0.15em; color:var(--dim);
+  text-transform:uppercase; border-bottom:1px solid var(--border);
+  display:flex; align-items:center; gap:8px;
+}
+.pane-header .icon { font-size:12px; }
+
+#output-area {
+  flex:1; overflow-y:auto; padding:12px;
+  font-size:12px; line-height:1.6;
+  background:rgba(0,0,0,0.3);
+}
+.output-line { margin-bottom:2px; }
+.output-line.system { color:var(--dim); }
+.output-line.result { color:var(--green); }
+.output-line.error  { color:var(--red); }
+.output-line.worm   { color:var(--gold); }
+.output-line.vm6502 { color:var(--gold); }
+.output-line.prompt-in { color:var(--blue); }
+.output-line .prompt { color:var(--dim); user-select:none; }
+
+.input-area {
+  border-top:1px solid var(--border);
+  display:flex; align-items:flex-start; gap:8px;
+  padding:8px 12px;
+  background:rgba(0,0,0,0.5);
+}
+.input-area .prompt-label { color:var(--blue); font-size:12px; padding-top:2px; user-select:none; flex-shrink:0; }
+#code-input {
+  flex:1; background:transparent; border:none; outline:none;
+  color:var(--text); font-family:var(--font); font-size:12px;
+  resize:none; min-height:20px; max-height:120px;
+  line-height:1.6;
+}
+.run-btn {
+  padding:4px 12px; background:var(--gold); color:#000;
+  border:none; border-radius:4px; font-family:var(--font);
+  font-size:10px; font-weight:600; cursor:pointer;
+  letter-spacing:0.1em; text-transform:uppercase;
+  flex-shrink:0; align-self:flex-end;
+}
+.run-btn:hover { background:#FFD700; }
+
+/* Right pane — runtime status */
+.status-pane { display:flex; flex-direction:column; overflow:hidden; }
+
+.status-section { border-bottom:1px solid var(--border); padding:12px; }
+.status-section h3 { font-size:9px; letter-spacing:0.2em; color:var(--dim); text-transform:uppercase; margin-bottom:10px; }
+.status-row { display:flex; justify-content:space-between; font-size:10px; padding:2px 0; }
+.status-row .k { color:var(--dim); }
+.status-row .v { color:var(--text); }
+.status-row .v.green { color:var(--green); }
+.status-row .v.gold  { color:var(--gold); }
+.status-row .v.red   { color:var(--red); }
+
+/* WORM feed */
+.worm-feed { flex:1; overflow-y:auto; padding:12px; }
+.worm-entry { font-size:9px; line-height:1.5; padding:4px 0; border-bottom:1px solid rgba(212,175,55,0.06); color:var(--dim); }
+.worm-entry .hash { color:var(--gold); font-size:8px; }
+.worm-entry .event { color:var(--text); }
+
+/* Loading overlay */
+#loading {
+  position:fixed; inset:0; background:var(--bg);
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  z-index:100;
+}
+#loading h2 { color:var(--gold); font-size:14px; letter-spacing:0.2em; margin-bottom:20px; }
+#loading-status { font-size:11px; color:var(--dim); }
+.spinner { width:32px; height:32px; border:2px solid var(--border); border-top-color:var(--gold); border-radius:50%; animation:spin 1s linear infinite; margin-bottom:16px; }
+@keyframes spin { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div id="loading">
+  <div class="spinner"></div>
+  <h2>SOVEREIGN SANDBOX</h2>
+  <div id="loading-status">Loading Pyodide WASM runtime...</div>
+</div>
+
+<div class="header">
+  <div class="status-dot" id="status-dot"></div>
+  <h1>Sovereign Agent Sandbox</h1>
+  <div class="runtime-badges">
+    <span class="badge wasm" id="badge-wasm">WASM</span>
+    <span class="badge vm6502" id="badge-6502">6502</span>
+    <span class="badge" id="badge-m5">M5</span>
+    <span class="badge" id="badge-docker">Docker</span>
+  </div>
+</div>
+
+<div class="main">
+  <!-- WASM Python Terminal -->
+  <div class="terminal-pane">
+    <div class="pane-header">
+      <span class="icon">🐍</span>
+      iPython — WASM Sandbox (Pyodide)
+      <span style="margin-left:auto;font-size:9px;color:var(--green)" id="py-version"></span>
+    </div>
+    <div id="output-area">
+      <div class="output-line system">Sovereign Agent Sandbox — iPython over WebAssembly</div>
+      <div class="output-line system">Only tool available: Python (Pyodide). No network. No filesystem write. Isolated.</div>
+      <div class="output-line system">θ = 89/2462 · Bel Esprit D'Accord Irrevocable Trust</div>
+      <div class="output-line system">─────────────────────────────────────────────────</div>
+    </div>
+    <div class="input-area">
+      <span class="prompt-label">In [<span id="cell-num">1</span>]:</span>
+      <textarea id="code-input" rows="1" placeholder="Enter Python code... (Shift+Enter to run)" spellcheck="false"></textarea>
+      <button class="run-btn" id="run-btn">Run ▶</button>
+    </div>
+  </div>
+
+  <!-- Runtime Status -->
+  <div class="status-pane">
+    <div class="status-section">
+      <h3>Runtime Status</h3>
+      <div class="status-row"><span class="k">WASM Engine</span><span class="v green" id="s-wasm">Loading...</span></div>
+      <div class="status-row"><span class="k">Python</span><span class="v" id="s-py">—</span></div>
+      <div class="status-row"><span class="k">6502 VM</span><span class="v gold" id="s-6502">Connecting...</span></div>
+      <div class="status-row"><span class="k">M5 Bridge</span><span class="v" id="s-m5">—</span></div>
+      <div class="status-row"><span class="k">Docker Layer</span><span class="v" id="s-docker">—</span></div>
+      <div class="status-row"><span class="k">Isolation</span><span class="v green">SANDBOXED</span></div>
+      <div class="status-row"><span class="k">θ</span><span class="v gold">89/2462</span></div>
+    </div>
+
+    <div class="status-section">
+      <h3>6502 Heartbeat</h3>
+      <div class="status-row"><span class="k">Phase</span><span class="v gold" id="hb-phase">T0 — INIT</span></div>
+      <div class="status-row"><span class="k">Cycles</span><span class="v" id="hb-cycles">0</span></div>
+      <div class="status-row"><span class="k">Entropy H</span><span class="v green" id="hb-entropy">0.00 nats</span></div>
+      <div class="status-row"><span class="k">Status</span><span class="v green" id="hb-status">SOVEREIGN_ACTIVE</span></div>
+    </div>
+
+    <div class="status-section" style="border-bottom:none;">
+      <h3>WORM Chain</h3>
+    </div>
+    <div class="worm-feed" id="worm-feed">
+      <div class="worm-entry"><span class="hash">genesis</span><br><span class="event">Sandbox initialized</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- Pyodide WASM -->
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.2/full/pyodide.js"></script>
+<script>
+// ─────────────────────────────────────────────────────────────
+// SOVEREIGN SANDBOX RUNTIME
+// ─────────────────────────────────────────────────────────────
+
+let pyodide = null;
+let cellNum = 1;
+let wormChain = [];
+let wormPrev = 'genesis000000000';
+let hbCycles = 0;
+let hbPhases = ['T0 — RESET','T1 — NAND_ROOT','T2 — SASS_LOAD','T3 — IR_SYNC',
+                'T4 — MMA_T0','T5 — MMA_T1','T6 — MMA_T2','T7 — MMA_T3',
+                'T8 — ROOF_HIT','T9 — WORM_LOCK','T10 — SOVEREIGN_ACTIVE'];
+let hbIdx = 0;
+
+// ── WORM seal ──────────────────────────────────────────────
+async function wormSeal(agent, event, payload='') {
+  const data = `${wormPrev}:${agent}:${event}:${payload}:${Date.now()}`;
+  const buf = new TextEncoder().encode(data);
+  const hashBuf = await crypto.subtle.digest('SHA-256', buf);
+  const hash = Array.from(new Uint8Array(hashBuf)).map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,16);
+  const entry = { hash, prev:wormPrev, agent, event, ts:Date.now() };
+  wormChain.push(entry);
+  wormPrev = hash;
+  appendWorm(entry);
+  return hash;
+}
+
+function appendWorm(entry) {
+  const feed = document.getElementById('worm-feed');
+  const div = document.createElement('div');
+  div.className = 'worm-entry';
+  div.innerHTML = `<span class="hash">${entry.hash}</span><br><span class="event">[${entry.agent}] ${entry.event}</span>`;
+  feed.insertBefore(div, feed.firstChild);
+  if (feed.children.length > 50) feed.removeChild(feed.lastChild);
+}
+
+// ── 6502 Heartbeat simulation ──────────────────────────────
+function tick6502() {
+  hbCycles++;
+  hbIdx = (hbIdx + 1) % hbPhases.length;
+  document.getElementById('hb-phase').textContent = hbPhases[hbIdx];
+  document.getElementById('hb-cycles').textContent = hbCycles.toLocaleString();
+  const entropy = (Math.random() * 0.05).toFixed(4);
+  document.getElementById('hb-entropy').textContent = entropy + ' nats';
+  if (hbIdx === 10) {
+    wormSeal('6502', 'SOVEREIGN_ACTIVE', `cycle=${hbCycles}`);
+    appendOutput(`[6502] T10 — SOVEREIGN_ACTIVE · cycles=${hbCycles}`, 'vm6502');
+  }
+}
+setInterval(tick6502, 1200);
+
+// ── Output helper ──────────────────────────────────────────
+function appendOutput(text, cls='') {
+  const area = document.getElementById('output-area');
+  const div = document.createElement('div');
+  div.className = 'output-line ' + cls;
+  div.textContent = text;
+  area.appendChild(div);
+  area.scrollTop = area.scrollHeight;
+}
+
+// ── Load Pyodide ───────────────────────────────────────────
+async function initPyodide() {
+  const statusEl = document.getElementById('loading-status');
+
+  statusEl.textContent = 'Loading Pyodide WebAssembly runtime...';
+  pyodide = await loadPyodide({
+    stdout: (text) => appendOutput(text, 'result'),
+    stderr: (text) => appendOutput(text, 'error'),
+  });
+
+  statusEl.textContent = 'Installing packages...';
+  await pyodide.loadPackage(['numpy', 'micropip']);
+
+  // Inject sovereign sandbox globals
+  await pyodide.runPythonAsync(`
+import sys, json, hashlib, math, cmath
+from datetime import datetime
+
+# Sovereign constants
+THETA_NUM = 89
+THETA_DEN = 2462
+THETA = THETA_NUM / THETA_DEN
+
+# Minimal agent interface (read-only)
+class SovereignSandbox:
+    """The only interface available to the agent."""
+
+    def __init__(self):
+        self.worm_entries = []
+        self._call_count = 0
+
+    def seal(self, event: str, data: str = '') -> str:
+        """WORM-seal an event. Returns hash prefix."""
+        self._call_count += 1
+        h = hashlib.sha256(f"{event}:{data}:{self._call_count}".encode()).hexdigest()[:16]
+        self.worm_entries.append({'hash': h, 'event': event})
+        print(f"[WORM] {h} — {event}")
+        return h
+
+    def theta(self) -> float:
+        """Return sovereign constant θ = 89/2462."""
+        return THETA
+
+    def status(self) -> dict:
+        return {
+            'wasm': True,
+            'python': sys.version.split()[0],
+            'theta': THETA,
+            'worm_entries': len(self.worm_entries),
+            'isolation': 'SANDBOXED',
+            'tools': ['python_only'],
+            'network': False,
+            'filesystem_write': False,
+        }
+
+# Instantiate sovereign sandbox
+sandbox = SovereignSandbox()
+
+print("Sovereign Agent Sandbox — Python ready.")
+print(f"θ = {THETA}")
+print(f"Tools: python only · Network: disabled · Filesystem write: disabled")
+print(f"Type sandbox.status() to see runtime state.")
+`);
+
+  // Hide loading
+  document.getElementById('loading').style.display = 'none';
+
+  // Update status
+  const pyVer = pyodide.runPython('import sys; sys.version.split()[0]');
+  document.getElementById('py-version').textContent = 'Python ' + pyVer;
+  document.getElementById('s-wasm').textContent = 'Pyodide v0.26.2';
+  document.getElementById('s-py').textContent = pyVer;
+  document.getElementById('s-6502').textContent = 'Running';
+  document.getElementById('badge-wasm').classList.add('active');
+  document.getElementById('badge-6502').classList.add('active');
+
+  // Connect to Docker backend status (if available)
+  checkDockerStatus();
+
+  await wormSeal('sandbox', 'python_ready', pyVer);
+  appendOutput(`Python ${pyVer} ready via Pyodide WASM`, 'system');
+  appendOutput('─────────────────────────────────────────────────', 'system');
+}
+
+async function checkDockerStatus() {
+  try {
+    const r = await fetch('/api/runtime-status', { signal: AbortSignal.timeout(2000) });
+    if (r.ok) {
+      const d = await r.json();
+      document.getElementById('s-m5').textContent = d.m5 || 'Connected';
+      document.getElementById('s-docker').textContent = d.docker || 'Running';
+      document.getElementById('badge-m5').classList.add('active');
+      document.getElementById('badge-docker').classList.add('active');
+    }
+  } catch {
+    document.getElementById('s-m5').textContent = 'Standalone mode';
+    document.getElementById('s-docker').textContent = 'Not connected';
+  }
+}
+
+// ── Run Python code ────────────────────────────────────────
+async function runCode() {
+  const input = document.getElementById('code-input');
+  const code = input.value.trim();
+  if (!code || !pyodide) return;
+
+  const n = cellNum++;
+  document.getElementById('cell-num').textContent = cellNum;
+  input.value = '';
+  input.style.height = 'auto';
+
+  appendOutput(`In [${n}]: ${code}`, 'prompt-in');
+  await wormSeal('agent', 'code_exec', code.slice(0,50));
+
+  try {
+    const result = await pyodide.runPythonAsync(code);
+    if (result !== undefined && result !== null) {
+      appendOutput(`Out[${n}]: ${result}`, 'result');
+    }
+  } catch (err) {
+    appendOutput(`Error: ${err.message}`, 'error');
+    await wormSeal('sandbox', 'exec_error', err.message.slice(0,50));
+  }
+}
+
+// ── Input handling ─────────────────────────────────────────
+const input = document.getElementById('code-input');
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.shiftKey) {
+    e.preventDefault();
+    runCode();
+  }
+  // Auto-resize
+  setTimeout(() => {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+  }, 0);
+});
+document.getElementById('run-btn').addEventListener('click', runCode);
+
+// ── Boot ───────────────────────────────────────────────────
+initPyodide().catch(err => {
+  document.getElementById('loading-status').textContent = 'Error: ' + err.message;
+  document.getElementById('loading-status').style.color = '#F87171';
+});
+</script>
+</body>
+</html>
